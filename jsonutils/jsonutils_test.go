@@ -23,7 +23,7 @@ func TestSanityCheck(t *testing.T) {
 			wantErr: "json string is empty",
 		},
 		{
-			name:    "opening brace not found",
+			name:    "opening bracket not found",
 			input:   "not json",
 			wantErr: "invalid json - opening bracket not found",
 		},
@@ -36,6 +36,11 @@ func TestSanityCheck(t *testing.T) {
 			name:  "removes text before opening brace",
 			input: "Here is the response:\n```json\n{\"a\":1}",
 			want:  "{\"a\":1}",
+		},
+		{
+			name:  "removes text before opening bracket for an array",
+			input: "Here is the response:\n```json\n[1,2,3]",
+			want:  "[1,2,3]",
 		},
 		{
 			name:  "preserves trailing text",
@@ -90,7 +95,7 @@ func TestPrettyPrint(t *testing.T) {
 		}
 	})
 
-	t.Run("input without opening brace does not panic", func(t *testing.T) {
+	t.Run("input without opening bracket does not panic", func(t *testing.T) {
 		_, err := PrettyPrint("not json")
 		if err == nil {
 			t.Fatalf("expected error, got nil")
@@ -110,6 +115,17 @@ func TestPrettyPrint(t *testing.T) {
 		}
 		if !strings.Contains(got, "\"a\"") || !strings.Contains(got, "\"b\"") {
 			t.Fatalf("unexpected formatted json: %q", got)
+		}
+	})
+
+	t.Run("formats array", func(t *testing.T) {
+		got, err := PrettyPrint("[1,2,3]")
+		if err != nil {
+			t.Fatalf("PrettyPrint returned error: %v", err)
+		}
+		want := "[\n  1,\n  2,\n  3\n]"
+		if got != want {
+			t.Fatalf("PrettyPrint returned %q, want %q", got, want)
 		}
 	})
 
@@ -163,7 +179,7 @@ func TestValidateJSON(t *testing.T) {
 		}
 	})
 
-	t.Run("input without opening brace does not panic", func(t *testing.T) {
+	t.Run("input without opening bracket does not panic", func(t *testing.T) {
 		err := ValidateJSON(schema, "not json")
 		if err == nil {
 			t.Fatalf("expected error, got nil")

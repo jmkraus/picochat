@@ -13,8 +13,8 @@ var (
 	resolvedSchema *jsonschema.Resolved
 )
 
-// sanityCheck trims whitespace, removes text before the first opening brace,
-// and rejects empty input or input without an opening brace.
+// sanityCheck trims whitespace, removes text before the first opening brackets,
+// and rejects empty input or input without an opening bracket.
 //
 // Parameters:
 //
@@ -29,7 +29,7 @@ func sanityCheck(jsonStr string) (string, error) {
 	if jsonStr == "" {
 		return "", fmt.Errorf("json string is empty")
 	}
-	index := strings.Index(jsonStr, "{")
+	index := strings.IndexAny(jsonStr, "{[")
 	if index < 0 {
 		return "", fmt.Errorf("invalid json - opening bracket not found")
 	}
