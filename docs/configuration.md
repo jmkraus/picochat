@@ -55,7 +55,7 @@ Supported variables:
 - `PICOCHAT_REASONING`
 - `PICOCHAT_EFFORT`
 
-`APIKey` can be set in `config.toml`, but this is not recommended for regular use because the key is then stored in plain text. A better approach is to fetch the key from your password manager in a shell script and export it as `PICOCHAT_API_KEY` before starting PicoChat. Here's an example for macOS:
+`APIKey` can be set in `config.toml`, but this is not recommended for regular use because the key is then stored in plain text. A better approach is to fetch the key from your password manager in a shell script and export it as `PICOCHAT_API_KEY` before starting PicoChat. For safety, `PICOCHAT_API_KEY` is cleared immediately after its contents are consumed. Here's an example for macOS:
 
 ```bash
 # store api key (token) into Apple KeyChain
