@@ -10,9 +10,11 @@ const MaxSessions = 8
 
 // SessionManager manages ordered chat histories and the currently active chat.
 type SessionManager struct {
-	mu        sync.RWMutex
-	histories []*ChatHistory
-	active    int
+	mu           sync.RWMutex
+	histories    []*ChatHistory
+	active       int
+	buffer       *ChatHistory
+	bufferActive int
 }
 
 // NewSessionManager creates an empty session manager.
@@ -25,7 +27,61 @@ type SessionManager struct {
 //
 //	*SessionManager - an empty session manager
 func NewSessionManager() *SessionManager {
-	return &SessionManager{active: -1}
+	return &SessionManager{active: -1, bufferActive: -1}
+}
+
+// BackupActive stores a deep copy of the active history for a transactional
+// operation. A previous backup must be committed or restored first.
+func (sm *SessionManager) BackupActive() error {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
+	if sm.active < 0 || sm.active >= len(sm.histories) {
+		return fmt.Errorf("no active session")
+	}
+	if sm.buffer != nil {
+		return fmt.Errorf("active history backup already exists")
+	}
+
+	source := sm.histories[sm.active]
+	sm.buffer = &ChatHistory{
+		Messages:          cloneMessages(source.Messages),
+		MaxContext:        source.MaxContext,
+		MaxContextReached: source.MaxContextReached,
+	}
+	sm.bufferActive = sm.active
+	return nil
+}
+
+// RestoreActive restores the active history from the current backup.
+func (sm *SessionManager) RestoreActive() error {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
+	if sm.buffer == nil {
+		return fmt.Errorf("no active history backup exists")
+	}
+	if sm.active != sm.bufferActive || sm.active < 0 || sm.active >= len(sm.histories) {
+		return fmt.Errorf("active session changed while history was backed up")
+	}
+
+	target := sm.histories[sm.active]
+	target.Messages = cloneMessages(sm.buffer.Messages)
+	target.MaxContext = sm.buffer.MaxContext
+	target.MaxContextReached = sm.buffer.MaxContextReached
+	sm.buffer = nil
+	sm.bufferActive = -1
+	return nil
+}
+
+// CommitBackup discards the current history backup after a successful
+// transactional operation.
+func (sm *SessionManager) CommitBackup() {
+	sm.mu.Lock()
+	defer sm.mu.Unlock()
+
+	sm.buffer = nil
+	sm.bufferActive = -1
 }
 
 // Add registers an existing chat history and makes it active.

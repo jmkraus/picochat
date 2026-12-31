@@ -65,6 +65,61 @@ func TestHandleHelp(t *testing.T) {
 	}
 }
 
+func TestHandleCompact(t *testing.T) {
+	cfg, _, err := config.Get()
+	if err != nil {
+		t.Fatalf("get config failed: %v", err)
+	}
+	previousImagePath := cfg.ImagePath
+	previousSchema := cfg.SchemaFmt
+	t.Cleanup(func() {
+		cfg.ImagePath = previousImagePath
+		cfg.SchemaFmt = previousSchema
+	})
+
+	h := messages.NewHistory("system", 10)
+	if err := h.AddUser("question", ""); err != nil {
+		t.Fatalf("add user failed: %v", err)
+	}
+	if err := h.AddAssistant("", "answer"); err != nil {
+		t.Fatalf("add assistant failed: %v", err)
+	}
+
+	cfg.SchemaFmt = nil
+	cfg.ImagePath = "pending-image.jpg"
+	result := HandleCommand("/compact", h, nil, strings.NewReader(""))
+	if result.Error != nil {
+		t.Fatalf("compact returned error: %v", result.Error)
+	}
+	if !result.Compact {
+		t.Fatal("expected compact action")
+	}
+	if cfg.ImagePath != "" {
+		t.Fatalf("image path = %q, want empty", cfg.ImagePath)
+	}
+	if !strings.Contains(result.Pasted, "Summarize the conversation") {
+		t.Fatalf("unexpected summary prompt: %q", result.Pasted)
+	}
+
+	cfg.SchemaFmt = map[string]any{"type": "object"}
+	result = HandleCommand("/compact", h, nil, strings.NewReader(""))
+	if result.Compact || !strings.Contains(result.Warn, "structured output") {
+		t.Fatalf("expected structured-output rejection, got %#v", result)
+	}
+
+	cfg.SchemaFmt = nil
+	result = HandleCommand("/compact extra", h, nil, strings.NewReader(""))
+	if result.Error == nil {
+		t.Fatal("expected compact arguments to be rejected")
+	}
+
+	short := messages.NewHistory("system", 10)
+	result = HandleCommand("/compact", short, nil, strings.NewReader(""))
+	if result.Compact || result.Warn != "Nothing to compact." {
+		t.Fatalf("expected short history rejection, got %#v", result)
+	}
+}
+
 func TestHandleLoad_WithFilename(t *testing.T) {
 	const dummyChat = `[
   {

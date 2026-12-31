@@ -39,11 +39,11 @@ func TestAddAndClear(t *testing.T) {
 	}
 }
 
-func TestDiscard(t *testing.T) {
+func TestDiscardLastAssistant(t *testing.T) {
 	t.Run("only system prompt - no change", func(t *testing.T) {
 		h := NewHistory("sys", 5)
 
-		h.Discard()
+		h.DiscardLastAssistant()
 
 		if h.Len() != 1 {
 			t.Fatalf("expected length 1, got %d", h.Len())
@@ -58,7 +58,7 @@ func TestDiscard(t *testing.T) {
 		_ = h.add(RoleUser, "", "hello", "")
 		_ = h.add(RoleAssistant, "", "hi", "")
 
-		h.Discard()
+		h.DiscardLastAssistant()
 
 		if h.Len() != 2 {
 			t.Fatalf("expected length 2 after discard, got %d", h.Len())
@@ -73,7 +73,7 @@ func TestDiscard(t *testing.T) {
 		h := NewHistory("sys", 5)
 		_ = h.add(RoleUser, "", "hello", "")
 
-		h.Discard()
+		h.DiscardLastAssistant()
 
 		if h.Len() != 2 {
 			t.Fatalf("expected length 2, got %d", h.Len())
@@ -81,6 +81,62 @@ func TestDiscard(t *testing.T) {
 		last := h.GetLast()
 		if last.Role != RoleUser {
 			t.Fatalf("expected last role %q, got %q", RoleUser, last.Role)
+		}
+	})
+}
+
+func TestCompact(t *testing.T) {
+	t.Run("compacts history and drops images", func(t *testing.T) {
+		h := NewHistory("system", 10)
+		if err := h.AddUser("question", ""); err != nil {
+			t.Fatalf("add user failed: %v", err)
+		}
+		h.Messages[1].Images = []string{"data:image/jpeg;base64,image"}
+		if err := h.AddAssistant("", "answer"); err != nil {
+			t.Fatalf("add assistant failed: %v", err)
+		}
+		h.MaxContextReached = true
+
+		if err := h.Compact(); err != nil {
+			t.Fatalf("compact failed: %v", err)
+		}
+		if h.Len() != 3 {
+			t.Fatalf("compacted history length = %d, want 3", h.Len())
+		}
+		if h.Messages[0].Role != RoleSystem || h.Messages[1].Role != RoleUser || h.Messages[2].Role != RoleAssistant {
+			t.Fatalf("unexpected compacted roles: %#v", h.Messages)
+		}
+		if h.Messages[1].Content != "Summary of the conversation." {
+			t.Fatalf("summary marker = %q", h.Messages[1].Content)
+		}
+		if len(h.Messages[1].Images) != 0 {
+			t.Fatal("summary marker unexpectedly contains images")
+		}
+		if h.MaxContextReached != (h.Len() >= h.MaxContext) {
+			t.Fatal("MaxContextReached was not recalculated")
+		}
+	})
+
+	t.Run("rejects invalid history without changing it", func(t *testing.T) {
+		tests := []struct {
+			name string
+			h    *ChatHistory
+		}{
+			{name: "empty", h: &ChatHistory{}},
+			{name: "no assistant", h: NewHistory("system", 10)},
+			{name: "wrong first role", h: &ChatHistory{Messages: []Message{{Role: RoleUser, Content: "question"}}}},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				before := cloneMessages(tt.h.Messages)
+				if err := tt.h.Compact(); err == nil {
+					t.Fatal("expected compact to fail")
+				}
+				if len(tt.h.Messages) != len(before) {
+					t.Fatalf("history length changed: got %d, want %d", len(tt.h.Messages), len(before))
+				}
+			})
 		}
 	})
 }

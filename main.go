@@ -37,11 +37,10 @@ const (
 //
 // Returns:
 //
-//	none
-func sendPrompt(instance *Instance, prompt string) {
+//	error - error if any
+func sendPrompt(instance *Instance, prompt string) error {
 	if err := instance.History.AddUser(prompt, instance.Config.ImagePath); err != nil {
-		console.Error(err)
-		return
+		return err
 	}
 
 	instance.Config.ImagePath = "" // store once in history and forget
@@ -53,12 +52,15 @@ func sendPrompt(instance *Instance, prompt string) {
 			instance.Config.Prompt,
 			config.ImagePrompt,
 		); err != nil {
-			console.Error(err)
-			return
+			return err
 		}
 	}
 
-	runChat(instance)
+	if err := runChat(instance); err != nil {
+		return err
+	}
+
+	return nil
 }
 
 // retryPrompt triggers a new chat run based on existing history.
@@ -69,9 +71,38 @@ func sendPrompt(instance *Instance, prompt string) {
 //
 // Returns:
 //
-//	none
-func retryPrompt(instance *Instance) {
-	runChat(instance)
+//	error - error if any
+func retryPrompt(instance *Instance) error {
+	if err := runChat(instance); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// runCompact sends the summary request transactionally and compacts the
+// history only after the request succeeds.
+func runCompact(instance *Instance, prompt string) error {
+	if err := instance.Sessions.BackupActive(); err != nil {
+		return err
+	}
+
+	restore := func(err error) error {
+		if restoreErr := instance.Sessions.RestoreActive(); restoreErr != nil {
+			return fmt.Errorf("%w (restore compact history failed: %v)", err, restoreErr)
+		}
+		return err
+	}
+
+	if err := sendPrompt(instance, prompt); err != nil {
+		return restore(err)
+	}
+	if err := instance.History.Compact(); err != nil {
+		return restore(err)
+	}
+
+	instance.Sessions.CommitBackup()
+	return nil
 }
 
 // immediatePromptInput creates a completed user input from -prompt and any
@@ -92,17 +123,13 @@ func immediatePromptInput(prompt string) console.InputResult {
 	return input
 }
 
-// getActiveHistory retrieves the pointer to the active history from the
-// session manager and stores it in the instance.
-//
-// Parameters:
-//
-//	instance (*Instance) - active runtime instance
+// syncActiveHistory retrieves the active history from the session manager
+// and stores it in the instance.
 //
 // Returns:
 //
 //	error - error if the session manager is unavailable
-func getActiveHistory(instance *Instance) error {
+func (instance *Instance) syncActiveHistory() error {
 	if instance.Sessions == nil {
 		return fmt.Errorf("session manager is unavailable")
 	}
@@ -123,16 +150,15 @@ func getActiveHistory(instance *Instance) error {
 //
 // Returns:
 //
-//	none
-func runChat(instance *Instance) {
+//	error - error if any
+func runChat(instance *Instance) error {
 	stop := make(chan struct{})
 	go console.StartSpinner(instance.Quiet, stop)
 	defer console.StopSpinner(instance.Quiet, stop)
 
 	result, err := chat.HandleChat(instance.Config, instance.History, stop)
 	if err != nil {
-		console.Error(err)
-		return
+		return err
 	}
 
 	if err := output.RenderResult(
@@ -141,8 +167,10 @@ func runChat(instance *Instance) {
 		instance.Config.OutputFmt,
 		instance.Quiet,
 	); err != nil {
-		console.Error(fmt.Errorf("output failed: %w", err))
+		return fmt.Errorf("output failed: %w", err)
 	}
+
+	return nil
 }
 
 // initInstanceFromArgs parses CLI args, loads config, applies overrides,
@@ -318,7 +346,7 @@ func main() {
 				continue
 			}
 			if result.SessionChanged {
-				if err := getActiveHistory(instance); err != nil {
+				if err := instance.syncActiveHistory(); err != nil {
 					console.Error(fmt.Errorf("get active session failed: %w", err))
 					continue
 				}
@@ -334,10 +362,22 @@ func main() {
 				break
 			}
 			if result.Retry {
-				retryPrompt(instance)
+				if err := retryPrompt(instance); err != nil {
+					console.Error(err)
+					continue
+				}
 			} else if result.Pasted != "" {
-				// start the request with pasted content from clipboard
-				sendPrompt(instance, result.Pasted)
+				var err error
+				if result.Compact {
+					err = runCompact(instance, result.Pasted)
+				} else {
+					// start the request with pasted content from clipboard
+					err = sendPrompt(instance, result.Pasted)
+				}
+				if err != nil {
+					console.Error(err)
+					continue
+				}
 			}
 
 			if input.EOF {
@@ -348,7 +388,9 @@ func main() {
 			}
 		}
 
-		sendPrompt(instance, input.Text)
+		if err := sendPrompt(instance, input.Text); err != nil {
+			console.Error(err)
+		}
 
 		if input.EOF {
 			break

@@ -102,6 +102,7 @@ NOTE: The `-quiet` flag suppresses PicoChat application messages. Quiet mode is 
 | `/save`        | Save current chat history to file                 |
 | `/models`      | List downloaded models (and switch models)        |
 | `/clear`       | Clear chat history (retaining system prompt)      |
+| `/compact`     | Summarize and compact retained conversation       |
 | `/set`         | Set configuration variables (`key=value`)         |
 | `/image`       | Set image file path                               |
 | `/retry`       | Resend chat history excluding last answer         |
@@ -156,6 +157,15 @@ NOTE: The `-quiet` flag suppresses PicoChat application messages. Quiet mode is 
 - If the last entry is an assistant reply, continue with your next normal prompt.
 - If the last entry is a user prompt, continue with `/retry` to avoid two user prompts in a row.
 - Use `/message all` to inspect the full numbered history before choosing the index and trimming.
+
+`/compact`:
+- Requests a concise continuation summary of the currently retained conversation.
+- Replaces the retained history with the system prompt, a summary marker, and the generated assistant summary.
+- Requires at least three retained messages and does not accept arguments.
+- Refuses to run when structured output is enabled through a JSON schema.
+- If the summary request or compaction fails, the original history is restored. Normal failed prompts remain available for `/retry`.
+- Messages already removed by automatic context trimming cannot be recovered by `/compact`.
+- A pending image is discarded before the temporary summary request starts. Successful compaction also drops all images already stored in the conversation history.
 
 `/? envs`, `/? templates`:
 - `envs`: shows environment variable status table.

@@ -141,7 +141,35 @@ func TestRetryPrompt_InvalidURLDoesNotAppendAssistant(t *testing.T) {
 	}
 }
 
-func TestSyncActiveHistory(t *testing.T) {
+func TestRunCompact_InvalidURLRestoresHistory(t *testing.T) {
+	instance := newTestInstance()
+	instance.History.MaxContext = 3
+	if err := instance.History.AddUser("question", ""); err != nil {
+		t.Fatalf("add user failed: %v", err)
+	}
+	if err := instance.History.AddAssistant("", "answer"); err != nil {
+		t.Fatalf("add assistant failed: %v", err)
+	}
+	before := append([]messages.Message(nil), instance.History.Messages...)
+	beforeReached := instance.History.MaxContextReached
+
+	if err := runCompact(instance, "summarize"); err == nil {
+		t.Fatal("expected compact request to fail")
+	}
+	if len(instance.History.Messages) != len(before) {
+		t.Fatalf("history length = %d, want %d", len(instance.History.Messages), len(before))
+	}
+	for i := range before {
+		if instance.History.Messages[i].Role != before[i].Role || instance.History.Messages[i].Content != before[i].Content {
+			t.Fatalf("history message %d was not restored: got %#v, want %#v", i, instance.History.Messages[i], before[i])
+		}
+	}
+	if instance.History.MaxContextReached != beforeReached {
+		t.Fatal("MaxContextReached was not restored")
+	}
+}
+
+func TestInstanceSyncActiveHistory(t *testing.T) {
 	instance := newTestInstance()
 	original := instance.History
 
@@ -157,7 +185,7 @@ func TestSyncActiveHistory(t *testing.T) {
 		t.Fatal("creating a session unexpectedly changed instance history")
 	}
 
-	if err := getActiveHistory(instance); err != nil {
+	if err := instance.syncActiveHistory(); err != nil {
 		t.Fatalf("sync active history failed: %v", err)
 	}
 	if instance.History != active {
@@ -167,7 +195,7 @@ func TestSyncActiveHistory(t *testing.T) {
 
 func TestSyncActiveHistoryWithoutManager(t *testing.T) {
 	instance := &Instance{}
-	if err := getActiveHistory(instance); err == nil {
+	if err := instance.syncActiveHistory(); err == nil {
 		t.Fatal("expected missing session manager error")
 	}
 }

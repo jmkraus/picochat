@@ -20,6 +20,7 @@ var helpTopics = map[string][]string{
 		"  /save              Save current chat history to file",
 		"  /models            List downloaded models (and switch models)",
 		"  /clear             Clear chat history (retaining system prompt)",
+		"  /compact           Summarize and compact retained conversation",
 		"  /set               Set configuration variables (key=value)",
 		"  /image             Set image file path",
 		"  /retry             Resend the chat history excluding last answer",

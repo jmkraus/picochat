@@ -182,6 +182,67 @@ func TestSessionManagerRejectsInvalidIndexes(t *testing.T) {
 	}
 }
 
+func TestSessionManagerBackupRestore(t *testing.T) {
+	manager := NewSessionManager()
+	if _, err := manager.Create("system", 10); err != nil {
+		t.Fatalf("create session failed: %v", err)
+	}
+	history, err := manager.Active()
+	if err != nil {
+		t.Fatalf("get active session failed: %v", err)
+	}
+	if err := history.AddUser("question", ""); err != nil {
+		t.Fatalf("add user failed: %v", err)
+	}
+	history.Messages[1].Images = []string{"image"}
+	history.MaxContextReached = true
+
+	if err := manager.BackupActive(); err != nil {
+		t.Fatalf("backup failed: %v", err)
+	}
+	if err := history.AddAssistant("", "answer"); err != nil {
+		t.Fatalf("add assistant failed: %v", err)
+	}
+	history.Messages[0].Content = "changed"
+	history.Messages[1].Images[0] = "changed image"
+	history.MaxContext = 3
+	history.MaxContextReached = false
+
+	if err := manager.RestoreActive(); err != nil {
+		t.Fatalf("restore failed: %v", err)
+	}
+	if history.Len() != 2 || history.Messages[0].Content != "system" || history.Messages[1].Content != "question" {
+		t.Fatalf("history was not restored: %#v", history.Messages)
+	}
+	if history.Messages[1].Images[0] != "image" || history.MaxContext != 10 || !history.MaxContextReached {
+		t.Fatalf("history state was not restored: %#v", history)
+	}
+}
+
+func TestSessionManagerCommitBackup(t *testing.T) {
+	manager := NewSessionManager()
+	if _, err := manager.Create("system", 10); err != nil {
+		t.Fatalf("create session failed: %v", err)
+	}
+	if err := manager.BackupActive(); err != nil {
+		t.Fatalf("backup failed: %v", err)
+	}
+	manager.CommitBackup()
+	if err := manager.RestoreActive(); err == nil {
+		t.Fatal("expected restore after commit to fail")
+	}
+}
+
+func TestSessionManagerBackupRequiresActiveSession(t *testing.T) {
+	manager := NewSessionManager()
+	if err := manager.BackupActive(); err == nil {
+		t.Fatal("expected backup without active session to fail")
+	}
+	if err := manager.RestoreActive(); err == nil {
+		t.Fatal("expected restore without backup to fail")
+	}
+}
+
 func TestSessionManagerLimitsSessions(t *testing.T) {
 	manager := NewSessionManager()
 	for i := 0; i < MaxSessions; i++ {

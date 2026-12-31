@@ -119,7 +119,7 @@ func (h *ChatHistory) AddAssistant(reasoning, content string) error {
 	return h.add(RoleAssistant, reasoning, content, "")
 }
 
-// Discard removes the last assistant message from the history if present.
+// DiscardLastAssistant removes the last assistant message from the history if present.
 //
 // Parameters:
 //
@@ -128,7 +128,7 @@ func (h *ChatHistory) AddAssistant(reasoning, content string) error {
 // Returns:
 //
 //	none
-func (h *ChatHistory) Discard() {
+func (h *ChatHistory) DiscardLastAssistant() {
 	if h.IsEmpty() {
 		return
 	}
@@ -249,6 +249,36 @@ func (h *ChatHistory) Replace(newMessages []Message) {
 	h.Messages = newMessages
 }
 
+// Compact reduces the history to the system prompt, a summary request, and the
+// last assistant message.
+//
+// Returns:
+//
+//	error - error if the history cannot be compacted
+func (h *ChatHistory) Compact() error {
+	if h.Len() == 0 {
+		return fmt.Errorf("history is empty")
+	}
+
+	lastAssistant, found := h.GetLastRole(RoleAssistant)
+	if !found {
+		return fmt.Errorf("history does not contain an assistant message")
+	}
+
+	systemPrompt := h.Messages[0]
+	if systemPrompt.Role != RoleSystem {
+		return fmt.Errorf("first history message is not a system message")
+	}
+
+	h.Messages = []Message{
+		systemPrompt,
+		{Role: RoleUser, Content: "Summary of the conversation."},
+		lastAssistant,
+	}
+	h.MaxContextReached = h.Len() >= h.MaxContext
+	return nil
+}
+
 // ClearExceptSystemPrompt removes all messages except the system prompt
 //
 // Parameters:
@@ -311,7 +341,7 @@ func (h *ChatHistory) trimToContextLimit() {
 	h.Messages = append([]Message{h.Messages[0]}, h.Messages[start:]...)
 }
 
-// Compress reduces the history to the specified maximum number of messages,
+// compress reduces the history to the specified maximum number of messages,
 // keeping the system prompt.
 //
 // Parameters:
